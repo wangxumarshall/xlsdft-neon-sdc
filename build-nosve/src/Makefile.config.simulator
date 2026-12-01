@@ -1,0 +1,48 @@
+# Simulator / armie64 build — minimal deps for unit tests (untile_16_ut).
+# No HYPRE, SStructMG, MKL, or HBM. OpenBLAS + LAPACKE + MPI.
+#
+# WARN_CPPFLAGS: identical to Makefile.config.920f (see Makefile.config.warnings.mk).
+# Cluster uses mpicxx + bisheng; armie64 uses clang++-22 + mpicxx --showme:compile.
+# Do NOT add -DNDEBUG — cluster keeps asserts enabled.
+
+USE_OPENMP          = 1
+USE_OPENMP_SIMD     = 0
+USE_HYPRE           = 0
+USE_SSTRUCTMG       = 0
+USE_MKL             = 0
+USE_OPENBLAS        = 1
+USE_LAPACK          = 1
+USE_CBLAS           = 0
+USE_HBM             = 0
+LOW_MEMORY          = 0
+ENABLE_TIMER        = 0
+FP16_FLAG           = 0
+USE_MEMFUNS         = 0
+ARRAY_UNFOLD        = 0
+
+override CC         = clang++-22
+
+CFLAGS              = -O3 -g -std=c++17 -fopenmp
+CPPFLAGS            = -Iinclude/
+BINBASE             = ./a.out
+LDLIBS              = -lm -lopenblas -llapacke -lgfortran
+
+include $(dir $(abspath $(lastword $(MAKEFILE_LIST))))Makefile.config.warnings.mk
+CPPFLAGS           += $(WARN_CPPFLAGS)
+
+# armie64 OpenMPI C++ bindings + clang (not part of cluster WARN_CPPFLAGS).
+CPPFLAGS           += -DOMPI_SKIP_MPICXX
+
+CPPFLAGS           += -DUSE_OPENMP -DUSE_LAPACK \
+                     -Dstencil_nthread=3 -Dnloc_nthread=3 -Dprojection_nthread=3 \
+                     -Ddia_nthread=3 -Drotation_nthread=3
+CPPFLAGS           += -DNT=3 -DBM=2 -DBN=1 -DBK=32
+# CHEFSI_SWPF4: cluster Makefile.config.920f only (bisheng); breaks clang armie64.
+
+ifeq ($(USE_OPENBLAS), 1)
+CPPFLAGS += -DUSE_OPENBLAS
+endif
+
+ifeq ($(LOW_MEMORY), 1)
+CPPFLAGS += -DLOW_MEMORY
+endif

@@ -1,0 +1,106 @@
+# XLSDFT 的 AArch64 NEON 单板移植
+
+这个仓库提供 XLSDFT 实空间密度泛函计算的源码、可离线构建的数值依赖、硅算例和逐核重复计算工具。推荐入口是 `build-neon/run-neon`。它按 NUMA 拓扑分配本机的 MPI 进程和 OpenMP 线程。NEON 版本使用 128 位 Advanced SIMD 实现 Hamiltonian 有限差分和 Chebyshev 滤波。
+
+## 适用环境
+
+已在 openEuler 24.03、GCC 12、Open MPI 4.1 的 AArch64 Linux 节点上构建。TSV110 单板实测为 2 个插槽、4 个 NUMA 节点、128 个在线 CPU。构建时检测本机 CPU，显式添加 `+nosve`。更换 CPU 型号后，请在新机器重新编译。启动器依赖 Linux 的 CPU affinity 和 NUMA sysfs，使用 Open MPI 的单板共享内存传输。
+
+以下命令以普通用户运行，安装系统软件包时需要管理员权限。在 openEuler 24.03 上准备开发环境可使用
+
+```bash
+sudo dnf install git gcc gcc-c++ gcc-gfortran make cmake python3 pkgconf-pkg-config \
+  binutils openmpi openmpi-devel fftw-devel lapack-devel openblas-devel \
+  jsoncpp-devel openssl-devel
+command -v mpicc mpicxx mpifort mpirun
+```
+
+其他发行版需要提供 C、C++17 和 Fortran 编译器、与 `mpirun` 配套的 Open MPI 开发包，以及 FFTW 的单精度和双精度库、BLAS、LAPACK、LAPACKE、JsonCpp、OpenSSL 开发包。集群使用 environment modules 时，先加载同一套 GCC 和 Open MPI。构建使用 Bash、GNU make、CMake、Python 3、tar 和 sha256sum。源码包随仓库提供。
+
+## 从干净目录构建
+
+```bash
+git clone https://github.com/wangxumarshall/xlsdft-neon-sdc.git
+cd xlsdft-neon-sdc
+export JOBS=8
+bash build-nosve/build-deps.sh
+make -C build-neon -j"$JOBS"
+make -C build-nosve -j"$JOBS"
+ldd build-neon/xlsdft
+```
+
+首先校验四个源码归档的 SHA-256，然后构建 HYPRE、ScaLAPACK 和固定目标为 ARMV8 的 OpenBLAS。编译日志在 `build-nosve/{hypre,scalapack,openblas}-build.log`。两套可执行文件共用本地依赖。跨机器传送源码时请保留相对符号链接，尤其是 `build-neon/deps` 和 `build-neon/upstream`。若 `ldd` 显示缺库，请先检查 Open MPI 模块及对应开发包。
+
+## 运行第一个 SCF 算例
+
+```bash
+repo=$PWD
+work=$(mktemp -d)
+cp "$repo"/build-neon/sdc/case/Si.* "$work"/
+(cd "$work" && "$repo/build-neon/run-neon" --threads 1 Si > run.log 2>&1)
+grep -E 'iteration:|^Etot |The program took' "$work/run.log" | tail -3
+```
+
+`Si` 是输入前缀，程序读取同一目录的 `Si.inpt`、`Si.ion` 和赝势。随附算例是 8 原子 Si、16³ 网格、12 阶差分、固定随机种子，SCF 收敛阈值为 `1e-6`。TSV110 单核参考的最后残差约为 `9.5e-7`，总能量约为 `-32.89993644 Ha`。编译器、数学库、并行归约或体系变化后，应重新建立本机对照。
+
+## 使用整块单板
+
+```bash
+work128=$(mktemp -d)
+cp -L "$repo"/build-neon/sdc/fullboard101/Si.* "$work128"/
+python3 "$repo/build-neon/sdc/monitor-job.py" "$work128" Si
+```
+
+128 原子算例使用 `80×40×40` 网格和 `4×2×2` 个 MPI 进程组。128 核、4 个等大 NUMA 节点上，每个进程使用 8 个线程。启动器打印每个 rank 的实际 CPU 列表，监控脚本在算例目录输出 `run.log`、`utilization.csv` 和 `utilization.json`。在较小机器上，先运行 8 原子算例。调整 `XLSDFT_NCOMMS` 时也需满足输入中的元素分区和 MPI 拓扑。每个 MPI 进程会预留应用内存池，需结合物理内存和作业限制选择规模。
+
+`build-neon/benchmark/si32` 是固定三次 SCF 的计时输入。运行 `python3 build-neon/benchmark/compare101.py` 可在同一单板交错比较两套构建，记录三次计时及能量。编译优化级别与内核实现均有差异，结果表示两个构建的整体差异。
+
+## 核对计算结果及指令集
+
+```bash
+cd "$repo/build-neon"
+python3 validation/audit-isa.py
+g++ -std=c++17 -O3 -march=armv8-a -fopenmp validation/check_stencil.cpp -o validation/check_stencil
+OMP_NUM_THREADS=2 validation/check_stencil
+mpicxx -std=c++17 -DUSE_SSTRUCTMG -Isrc/include -Ideps/install/include \
+  ../build-nosve/validation/check_grid.cpp obj/wrapper_sstructmg.o \
+  deps/install/lib64/libHYPRE.a -fopenmp -lm -o validation/check_grid
+OMP_NUM_THREADS=1 OMPI_MCA_pml=ob1 OMPI_MCA_btl=self,vader \
+  mpirun --bind-to none -np 2 validation/check_grid
+```
+
+指令审计扫描应用和动态链接的 LAPACKE、LAPACK、单精度及双精度 FFTW。系统库若包含可分派的 SVE 实现，静态审计也会报告。网格验证独立构造右端项，覆盖周期和 Dirichlet 边界的 CG、GMRES，双精度最大绝对误差阈值为 `1e-8`。
+
+逐核复算前用 `lscpu -e=CPU,NODE,SOCKET,ONLINE` 查看当前可用 CPU，从同一 NUMA 节点选两个对照核，并填写需要检查的 CPU。下面的核号适用于原测试板。每次使用新输出目录。
+
+```bash
+cd "$repo/build-neon"
+python3 sdc/replay.py --controls 120,121 --targets 122,123 --scan --jobs 8 \
+  --out "sdc/evidence-$(date +%Y%m%d-%H%M%S)"
+```
+
+每次运行绑定一个 CPU，以相同输入计算滤波后的波函数、本征值和电子密度的 SHA-256。查看 `summary.json` 的状态、覆盖核数、退出码、SCF 残差和首个不同事件。各次运行的 `rank0.tsv` 和日志保存在对应子目录。出现差异时应结合交叉复跑、位级原始数据和独立数值对照判断。未收敛、异常退出、绑核失效及非有限值各自记录。零差异仅说明本次工作负载和观测时段的结果。
+
+TSV110 另提供独立的指令自检。在确认 `/proc/cpuinfo` 支持该机型的扩展后，可运行下列命令。程序按指令组记录唯一 CPU 数、线程 CPU 时间和错误数。其他微架构应单独适配 MIDR 检查及指令集合。
+
+```bash
+g++ -std=gnu++17 -O3 -fopenmp -march=armv8.4-a+crypto+fp16+fp16fml+dotprod+nosve \
+  validation/tsv110-features.cpp -o validation/tsv110-features
+OMP_NUM_THREADS=$(nproc) OMP_DYNAMIC=false OMP_PLACES=cores OMP_PROC_BIND=spread \
+  timeout 100 validation/tsv110-features 5
+```
+
+## 源码与支持范围
+
+| 目录 | 内容 |
+|---|---|
+| `0903-NUMA3-report-materials/` | 原始 920F 实现、头文件、构建配置、脚本和 5120 原子输入 |
+| `build-nosve/` | 通用 ARMv8-A 对照实现、上游源码快照、依赖源码包和制造解验证 |
+| `build-neon/src/` | NEON 主实现、混合波函数存储、结构网格 Poisson 适配器及可选数值检查点 |
+| `build-neon/validation/` | 模板核误差检查、指令审计、TSV110 自检和功能算例脚本 |
+| `build-neon/benchmark/`、`build-neon/sdc/` | 计时输入、全板收敛输入、进程绑核监控及逐核复算 |
+
+单板已验证 XLSDFT-SCF 主路径、GGA-PBE、LDA-PZ、两种电子展宽、CG/GMRES、AAR 多种预条件、HYPRE、力、本征值、密度输出及密度重启。常规 KS 路径 `XLSDFT_FLAG=0`、先单精度后双精度 SCF 和自旋分支在原始代码中有未完成实现。原始入口只支持 SCF。私有 LVTX/SStructMG 及 920F 专用硬件路径保留在原始源码中，单板 NEON 构建采用公开替代实现和 DDR。5120 原子输入保留供有足够内存的环境验证。
+
+上游和第三方组件保留各自声明。公开源码快照及数值库分别来自 [XLSDFT](https://github.com/NSCCSZ-HPC/XLSDFT/tree/9905ba444671da54ed93c4c6bb7ff0e54901f9ef)、[HYPRE 3.1.0](https://github.com/hypre-space/hypre/tree/v3.1.0)、[ScaLAPACK 2.2.2](https://github.com/Reference-ScaLAPACK/scalapack/tree/v2.2.2) 和 [OpenBLAS 0.3.25](https://github.com/OpenMathLib/OpenBLAS/tree/v0.3.25)。
+

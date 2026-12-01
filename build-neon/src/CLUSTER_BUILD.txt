@@ -1,0 +1,21 @@
+XLSDFT 920f LVTX cluster deploy (NT=36)
+=======================================
+
+1. Copy tarball to cluster and unpack (example site path):
+     tar xzf xlsdft_920f_lvtx_nt36.tar.gz -C /home/share/zhangyu/
+
+2. Submit from the unpacked tree (script is self-contained, paths from script dir):
+     cd /home/share/zhangyu/omp_unnested_version
+     dsub -s jt_restart_si_opt.sh
+
+   Opt-only profiling:
+     RUN_MODE=opt dsub -s jt_restart_si_opt.sh
+
+3. Si.psp8: place at omp_unnested_version/Si.psp8, or set SI_PSP8_SRC,
+   or use /home/share/zhangyu/Si.psp8 if present on the system.
+
+4. Build runs inside the job (rank 0):
+     make -f src/Makefile.xlsdft_920f NT=36
+   LVTX: LVTX_BLAS_ROOT=/home/share/shenchao_common/lvtx_blas
+
+Logs: ref_36.log / opt_36.log in the job RUN_DIR.

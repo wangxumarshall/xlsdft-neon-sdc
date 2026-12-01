@@ -1,0 +1,45 @@
+# armie64 full XLSDFT build (see Makefile.config.simulator_xlsdft).
+include Makefile.config.simulator_xlsdft
+include objects.mk
+
+SME_CXXFLAGS := -march=armv9.2-a+sve+sme+sme-f64f64+sme-fa64
+LVTX_CXXFLAGS := $(SME_CXXFLAGS) \
+                 -D__ARM_FEATURE_SME=1 \
+                 -D__ARM_FEATURE_SME_F64F64=1 \
+                 -D__ARM_FEATURE_SVE=1
+SME_STUB ?= $(HOME)/sme/sme_stub.cpp
+MPI_LDFLAGS := $(shell mpicxx --showme:link 2>/dev/null | sed 's/-pthread//g')
+
+.PHONY: all clean
+all: a.out
+
+ifeq ($(USE_LVTX_BACKEND), 1)
+.PHONY: pin-check
+pin-check: check_lvtx_blas_pin.py
+ifndef SKIP_LVTX_PIN
+	@LVTX_BLAS_ROOT="$(LVTX_BLAS_ROOT)" python3 ./check_lvtx_blas_pin.py
+endif
+
+ifneq ($(SKIP_LVTX_PIN),1)
+backend_free.o: backend_free.cpp pin-check
+	$(CC) -c $(CFLAGS) $(LVTX_CXXFLAGS) $(CPPFLAGS) -I$(LVTX_BLAS_ROOT) $< -o $@
+
+lvtx_backend.o: lvtx_backend.cpp pin-check
+	$(CC) -c $(CFLAGS) $(LVTX_CXXFLAGS) $(CPPFLAGS) -I$(LVTX_BLAS_ROOT) $< -o $@
+else
+backend_free.o: backend_free.cpp
+	$(CC) -c $(CFLAGS) $(LVTX_CXXFLAGS) $(CPPFLAGS) -I$(LVTX_BLAS_ROOT) $< -o $@
+
+lvtx_backend.o: lvtx_backend.cpp
+	$(CC) -c $(CFLAGS) $(LVTX_CXXFLAGS) $(CPPFLAGS) -I$(LVTX_BLAS_ROOT) $< -o $@
+endif
+endif
+
+%.o : %.cpp
+	$(CC) -c $(CFLAGS) $(SME_CXXFLAGS) $(CPPFLAGS) $< -o $@
+
+a.out: $(OBJSC) $(SME_STUB)
+	$(CC) -o $(BINBASE) $(OBJSC) $(SME_STUB) $(CFLAGS) $(SME_CXXFLAGS) $(LDFLAGS) $(MPI_LDFLAGS) $(LDLIBS)
+
+clean:
+	rm -f $(OBJSC) $(BINBASE)

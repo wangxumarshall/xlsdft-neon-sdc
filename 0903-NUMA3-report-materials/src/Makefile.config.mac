@@ -1,0 +1,176 @@
+
+# Set USE_OPENMP = 1 to compile with openmp
+# Set USE_OPENMP = 0 otherwise
+USE_OPENMP			= 0
+# Specify the path OPENMP if necessary
+# OPENMPROOT = /opt/homebrew/opt/libomp
+
+# Choose whether to use KML, MKL or OpenBLAS
+# Set USE_KML = 1 to compile with KML BLAS, LAPACK, and ScaLAPACK, and ignore the USE_MKL, USE_SCALAPACK, USE_LAPACK and USE_OPENBLAS flags
+# Set USE_KML = 0 otherwise
+USE_KML				= 0
+# Specify the path KMLROOT if it's not already set to compile with KML, e.g,
+# KMLROOT = /workspace/home/shenchao/shenchao03/Jianting/soft/HPCKit_24.0.RC2_Linux-aarch64/build/HPCKit/latest
+
+# Choose whether to use MKL or OpenBLAS
+# Set USE_MKL = 1 to compile with MKL BLAS, LAPACK, and ScaLAPACK, and ignore the USE_SCALAPACK, USE_LAPACK and USE_OPENBLAS flags
+# Set USE_MKL = 0 otherwise
+USE_MKL				= 0
+# Specify the path MKLROOT if it's not already set to compile with MKL, e.g,
+# MKLROOT = /opt/intel/oneapi/mkl/2023.2.0
+
+# Set USE_SCALAPACK = 1 to compile with ScaLAPACK
+# Set USE_SCALAPACK = 0 otherwise
+# NOTE: when USE_SCALAPACK = 1, USE_OPENBLAS should be 1 or USE_CBLAS and USE_LAPACK are both 1.
+USE_SCALAPACK		= 0
+# Specify the path to ScaLAPACK if necessary
+# SCALAPACKROOT = /home/zhangyu/Download/scalapack-2.2.0
+
+# Set USE_OPENBLAS = 1 to compile with OPENBLAS BLAS and LAPACK, and ignore the USE_LAPACK and USE_CBLAS flags
+# Set USE_OPENBLAS = 0 otherwise
+USE_OPENBLAS		= 1
+# Specify the path to OpenBLAS if necessary
+# OPENBLASROOT = /opt/OpenBLAS
+
+# Set USE_LAPACK = 1 to compile with LAPACK
+# Set USE_LAPACK = 0 otherwise
+USE_LAPACK			= 1
+# Specify the path to LAPACK if necessary
+# LAPACKROOT = /home/zhangyu/Download/lapack-3.12.0/LAPACKE
+
+# Set USE_CBLAS = 1 to compile with LAPACK
+# Set USE_CBLAS = 0 otherwise
+USE_CBLAS			= 1
+# Specify the path to BLAS if necessary
+# CBLASROOT = /home/zhangyu/Download/CBLAS
+
+# Set USE_OPENMP_SIMD = 1 to use omp simd
+# Set USE_OPENMP_SIMD = 0 otherwise
+USE_OPENMP_SIMD		= 0
+
+# Set USE_MEMFUNS = 1 to use memcpy() stead of assignment
+# Set USE_MEMFUNS = 0 otherwise
+USE_MEMFUNS			= 0
+
+# Set ARRAY_UNFOLD = 1 to unflod the arrays if possible when Vertices functions related
+# Set ARRAY_UNFOLD = 0 otherwise
+ARRAY_UNFOLD		= 0
+
+# Set FP16_FLAG = 1 to enable __pf16 format for Arrays with related Vertices and linalg functions
+# Set FP16_FLAG = 0 otherwise
+FP16_FLAG			= 0
+
+# Set LOW_MEMORY = 1 to store the xlsdft eigen_vectors in __pf16 format when FP16_FLAG = 1
+# Set LOW_MEMORY = 1 to store the xlsdft eigen_vectors in float format when FP16_FLAG = 0
+# Set LOW_MEMORY = 1 to generate nonlocal projectors everytime when needed
+# Set LOW_MEMORY = 0 otherwise
+LOW_MEMORY			= 0
+
+# Set ENABLE_TIMER = 1 to enable all the timer module
+# Set ENABLE_TIMER = 0 otherwise
+ENABLE_TIMER		= 1
+
+override CC=mpicxx
+# override CC=mpiicpx
+
+CFLAGS = -O3 -g -std=c++17
+CPPFLAGS = -Iinclude/
+BINBASE = ./a.out
+LDLIBS = -lm
+
+ifeq ($(CC), mpicxx)
+	CPPFLAGS += -Wall -Wextra -Wpedantic -Werror -Wno-c99-extensions #-Wno-xxx
+else ifeq ($(CC), mpiicpx)
+	CPPFLAGS += -Wall -Wextra -Wpedantic -Werror
+endif
+
+ifeq ($(USE_OPENMP_SIMD), 1)
+	ifeq ($(CC), mpicxx)
+		CFLAGS += -fopenmp
+	else ifeq ($(CC), mpiicpx)
+		CFLAGS += -qopenmp
+	endif
+	CPPFLAGS += -I${OPENMPROOT}/include -DUSE_OPENMP_SIMD
+	LDFLAGS  += -L${OPENMPROOT}/lib
+	ifeq ($(USE_OPENMP), 1)
+	CPPFLAGS += -I${OPENMPROOT}/include -DUSE_OPENMP
+	endif
+else ifeq ($(USE_OPENMP), 1)
+	ifeq ($(CC), mpicxx)
+		CFLAGS += -fopenmp
+	else ifeq ($(CC), mpiicpx)
+		CFLAGS += -qopenmp
+	endif
+	CPPFLAGS += -I${OPENMPROOT}/include -DUSE_OPENMP
+	LDFLAGS  += -L${OPENMPROOT}/lib
+endif
+
+ifeq ($(USE_KML), 1)
+    CPPFLAGS += -m64 -I${KMLROOT}/kml/bisheng/include/ -DUSE_KML
+    LDFLAGS  += -L${KMLROOT}/kml/bisheng/lib   -L${KMLROOT}/kml/bisheng/lib/kblas/omp/
+    LDLIBS   += -lkblas #-lklapack -lklapack_full
+else ifeq ($(USE_MKL), 1)
+	CPPFLAGS += -m64 -I${MKLROOT}/include -DUSE_MKL
+	LDFLAGS  += -L${MKLROOT}/lib/intel64
+	LDLIBS   += -Wl,-rpath=${MKLROOT}/lib/intel64,--no-as-needed -lmkl_scalapack_lp64 -lmkl_cdft_core -lmkl_intel_lp64
+	ifeq ($(USE_OPENMP), 1)
+		ifeq ($(CC), mpicxx)
+			LDLIBS += -lmkl_gnu_thread
+		else ifeq ($(CC), mpiicpx)
+			LDLIBS += -lmkl_intel_thread
+		endif
+	endif
+	LDLIBS   += -lmkl_sequential -lmkl_core -lmkl_blacs_intelmpi_lp64 -lpthread -lm -ldl
+else ifeq ($(USE_SCALAPACK), 1)
+	ifeq ($(USE_OPENBLAS), 1)
+		CPPFLAGS += -I${OPENBLASROOT}/include -DUSE_OPENBLAS -DUSE_CBLAS -DUSE_LAPACK
+		LDFLAGS  += -L${OPENBLASROOT}/lib
+		LDLIBS   += -lopenblas -lpthread -Wl,-rpath=${OPENBLASROOT}/lib
+	else ifeq ($(USE_LAPACK), 1)
+		CPPFLAGS += -I${LAPACKROOT}/LAPACKE/include -DUSE_LAPACK
+		CPPFLAGS += -I${LAPACKROOT}/CBLAS/include -DUSE_CBLAS
+		LDFLAGS  += -L${LAPACKROOT}
+		LDLIBS   += -llapacke -llapack -lcblas -lrefblas
+	else ifeq ($(USE_CBLAS), 1)
+		CPPFLAGS += -I${CBLASROOT}/include -DUSE_CBLAS
+		LDFLAGS  += -L${CBLASROOT}/lib
+		LDLIBS   += -lcblas -lblas
+	endif
+	CPPFLAGS += -DUSE_SCALAPACK
+	LDFLAGS  += -L$(SCALAPACKROOT)
+	LDLIBS   += -lscalapack
+	LDLIBS   += -lgfortran
+else ifeq ($(USE_OPENBLAS), 1)
+	CPPFLAGS += -I${OPENBLASROOT}/include -DUSE_OPENBLAS -DUSE_CBLAS -DUSE_LAPACK
+	LDFLAGS  += -L${OPENBLASROOT}/lib
+	LDLIBS   += -lopenblas -lpthread #-lgfortran -Wl,-rpath=${OPENBLASROOT}/lib
+else ifeq ($(USE_LAPACK), 1)
+	CPPFLAGS += -I${LAPACKROOT}/LAPACKE/include -DUSE_LAPACK
+	CPPFLAGS += -I${LAPACKROOT}/CBLAS/include -DUSE_CBLAS
+	LDFLAGS  += -L${LAPACKROOT}
+	LDLIBS   += -llapacke -llapack -lcblas -lrefblas -lgfortran
+else ifeq ($(USE_CBLAS), 1)
+	CPPFLAGS += -I${CBLASROOT}/include -DUSE_CBLAS
+	LDFLAGS  += -L${CBLASROOT}/lib
+	LDLIBS   += -lcblas -lblas -lgfortran
+endif
+
+ifeq ($(USE_MEMFUNS), 1)
+	CPPFLAGS += -DUSE_MEMFUNS
+endif
+
+ifeq ($(ARRAY_UNFOLD), 1)
+	CPPFLAGS += -DARRAY_UNFOLD
+endif
+
+ifeq ($(FP16_FLAG), 1)
+	CPPFLAGS += -DFP16_FLAG
+endif
+
+ifeq ($(LOW_MEMORY), 1)
+	CPPFLAGS += -DLOW_MEMORY
+endif
+
+ifeq ($(ENABLE_TIMER), 1)
+	CPPFLAGS += -DENABLE_TIMER
+endif

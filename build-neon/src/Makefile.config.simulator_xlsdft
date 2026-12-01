@@ -1,0 +1,43 @@
+# armie64 full XLSDFT build (no HYPRE/HBM). LVTX backend only — no vendor BLAS/LAPACK.
+include $(dir $(abspath $(lastword $(MAKEFILE_LIST))))Makefile.config.warnings.mk
+
+USE_OPENMP          = 1
+USE_OPENMP_SIMD     = 0
+USE_HYPRE           = 0
+USE_SSTRUCTMG       = 0
+USE_MKL             = 0
+USE_OPENBLAS        = 0
+USE_LAPACK          = 1
+USE_CBLAS           = 0
+USE_HBM             = 0
+LOW_MEMORY          = 0
+ENABLE_TIMER        = 0
+FP16_FLAG           = 0
+USE_MEMFUNS         = 0
+ARRAY_UNFOLD        = 0
+
+USE_LVTX_BACKEND    = 1
+LVTX_BLAS_ROOT     ?= /home/ubuntu/sme/gbkernels/home/lvtx_blas
+
+override CC         = clang++-22
+
+CFLAGS              = -O3 -g -std=c++17 -fopenmp
+CPPFLAGS            = -Iinclude/
+BINBASE             = ./a.out
+LDLIBS              = -lm -lgfortran
+
+CPPFLAGS           += $(WARN_CPPFLAGS)
+CPPFLAGS           += -DOMPI_SKIP_MPICXX
+MPI_CPPFLAGS       := $(shell mpicxx --showme:compile 2>/dev/null | sed 's/-pthread//g')
+CPPFLAGS           += $(MPI_CPPFLAGS)
+CPPFLAGS           += -DUSE_OPENMP -DUSE_LAPACK
+NT ?= 3
+CPPFLAGS           += -Dstencil_nthread=$(NT) -Dnloc_nthread=$(NT) \
+                     -Dprojection_nthread=$(NT) -Ddia_nthread=$(NT) \
+                     -Drotation_nthread=$(NT) -DNT=$(NT) -DBM=2 -DBN=1 -DBK=32
+
+CPPFLAGS += -DXLSDFT_BACKEND_FREE
+
+ifeq ($(USE_LVTX_BACKEND), 1)
+  BACKEND_OBJSC = backend_free.o lvtx_backend.o
+endif

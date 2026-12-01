@@ -1,0 +1,26 @@
+# 920f cluster production build: LVTX CheFSI/LAPACK path, no KML BLAS/LAPACK link.
+#
+# Build (on compute node, after rankfile / env setup):
+#   make -f Makefile.xlsdft_920f clean
+#   make -f Makefile.xlsdft_920f -j NT=36
+#
+# Or symlink for scripts that expect Makefile.config:
+#   ln -sf Makefile.config.920f_lvtx Makefile.config
+#   make clean && make -j NT=36
+#
+# LVTX header tree on cluster (override if needed):
+#   export LVTX_BLAS_ROOT=/path/to/lvtx_blas
+
+USE_KML              = 0
+USE_OPENBLAS         = 0
+USE_CBLAS            = 0
+USE_LAPACK           = 1
+USE_FFTW             = 1
+
+USE_LVTX_BACKEND     = 1
+LVTX_BLAS_ROOT      ?= /home/share/shenchao_common/lvtx_blas
+
+# Cluster OMP/CheFSI team size (must match OMP_NUM_THREADS at run time).
+NT                  ?= 36
+
+include $(dir $(abspath $(lastword $(MAKEFILE_LIST))))Makefile.config.920f

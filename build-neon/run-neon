@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Run one node of XLSDFT, binding each MPI rank to cores within one NUMA domain."""
+import argparse
+import math
+import os
+from pathlib import Path
+import re
+import sys
+
+base = Path(__file__).resolve().parent
+parser = argparse.ArgumentParser()
+parser.add_argument("name", help="input prefix for .inpt and .ion")
+parser.add_argument("--threads", default="all", help="cores per rank, or all assigned cores")
+parser.add_argument("--program", type=Path, default=base / "xlsdft")
+parser.add_argument("--ranks", type=int, help="override the rank count read from XLSDFT_NCOMMS")
+parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
+args = parser.parse_args()
+if args.threads != "all" and (not args.threads.isdigit() or int(args.threads)<1):
+    parser.error("--threads requires a positive integer or all")
+
+if not args.worker:
+    os.environ.setdefault("OMPI_MCA_pml", "ob1")
+    os.environ.setdefault("OMPI_MCA_btl", "self,vader")
+    config = Path(args.name+".inpt").read_text()
+    topo = re.search(r"(?mi)^\s*XLSDFT_NCOMMS\s*:\s*(\d+)\s+(\d+)\s+(\d+)",config)
+    count = args.ranks or (math.prod(map(int,topo.groups())) if topo else 1)
+    if count < 1: parser.error("the rank count must be positive")
+    argv = ["mpirun","--bind-to","none","-np",str(count),str(Path(__file__).resolve()),"--worker",*sys.argv[1:]]
+    os.execvp(argv[0],argv)
+
+def expand_cpu_list(value):
+    cpus=set()
+    for item in value.strip().split(","):
+        ends=list(map(int,item.split("-")))
+        cpus.update(range(ends[0],ends[-1]+1))
+    return cpus
+
+allowed=os.sched_getaffinity(0)
+groups=[]
+for node in sorted(Path("/sys/devices/system/node").glob("node[0-9]*"),key=lambda p:int(p.name[4:])):
+    cores=sorted(expand_cpu_list((node/"cpulist").read_text()) & allowed)
+    if cores: groups.append((node.name,cores))
+rank=int(os.environ["OMPI_COMM_WORLD_LOCAL_RANK"])
+count=int(os.environ["OMPI_COMM_WORLD_LOCAL_SIZE"])
+index=rank % len(groups)
+node,cores=groups[index]
+group_size=len(range(index,count,len(groups)))
+slot=rank//len(groups)
+assigned=cores[slot*len(cores)//group_size:(slot+1)*len(cores)//group_size]
+if args.threads!="all" and int(args.threads)>len(assigned):
+    parser.error(f"{node} has {len(assigned)} cores available to rank {rank}")
+if args.threads!="all": assigned=assigned[:int(args.threads)]
+if not assigned: parser.error("more local ranks than usable cores")
+os.sched_setaffinity(0,assigned)
+os.environ.update(OMP_NUM_THREADS=str(len(assigned)),OMP_THREAD_LIMIT=str(len(assigned)),
+    OMP_DYNAMIC="FALSE",OMP_MAX_ACTIVE_LEVELS="1",OMP_PROC_BIND="close",
+    OMP_PLACES=",".join("{%d}"%cpu for cpu in assigned),OPENBLAS_NUM_THREADS=str(len(assigned)))
+print(f"rank={rank} {node} threads={len(assigned)} cpus="+",".join(map(str,assigned)),flush=True)
+exe=str(args.program.resolve()); os.execv(exe,[exe,"-name",args.name])

@@ -1,0 +1,44 @@
+# 10 x 8 x 8 supercell
+CELL: 41.148423392 20.574211696 20.574211696
+BC: P P P                                                              # boundary condition
+
+EXCHANGE_CORRELATION: GGA_PBE                                          # exchange-correlation functional
+
+ELEC_TEMP_TYPE: Fermi-Dirac                                            # electronic smearing method
+SMEARING: 0.01                                                         # smearing energy
+
+FD_GRID: 80 40 40
+FD_ORDER: 12                                                           # finite-difference order
+
+POISSON_SOLVER: CG                                                   # poisson solver method
+POISSON_SOLVER_PRECOND: MG                                            # poisson solver precondition method
+TOL_POISSON: 1e-07                                                     # poisson tolerance
+
+MIXING_PARAMETER: 0.2                                                  # mixing parameter
+TOL_SCF: 1e-6
+MAXIT_SCF: 3
+MIXING_PRECOND: kerker                                                 # mixing precondition method
+PRECOND_KERKER_THRESH: 0.0                                             # mixing precondition kerker thresh
+PULAY_FREQUENCY: 1                                                     # pulay mixing frequency
+
+PRINT_ATOMS: 0                                                         # if print atom position
+PRINT_FORCES: 0                                                        # if print atomic forces
+PRINT_EIGEN: 0
+PRINT_DENSITY: 0
+
+NSTATES: 24
+CHEB_DEGREE: 24                                                        # Chebyshev filter order
+RHO_TRIGGER: 4                                                         # number of Chefsi loops in first scf loop
+
+XLSDFT_FLAG: 1                                                           # if XLSDFT method
+XLSDFT_NELEMS: 4 2 2
+XLSDFT_NCOMMS: 4 2 2
+XLSDFT_BUFFERS: 3.5 3.5 3.5
+XLSDFT_BC: D D D                                                        # element boundary condition
+XLSDFT_NSTATES: 80
+#XLSDFT_BASIS_PER_ELECTRON: 1.3                                              # number of states in each element
+
+
+XLSDFT_FIX_RAND: 1
+POISSON_FIX_RAND: 1
+DENSITY_MATRIX_FIX_RAND: 1

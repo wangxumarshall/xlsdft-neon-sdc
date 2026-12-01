@@ -1,0 +1,41 @@
+CELL: 8.0 8.0 8.0                                                    # lattice constant
+BC: P P P                                                              # boundary condition
+
+EXCHANGE_CORRELATION: LDA_PZ                                           # exchange-correlation functional
+
+ELEC_TEMP_TYPE: Fermi-Dirac                                            # electronic smearing method
+SMEARING: 0.01                                                         # smearing energy
+
+FD_GRID: 8 8 8                                                         # grids
+FD_ORDER: 12                                                           # finite-difference order
+
+POISSON_SOLVER: AAR                                                     # poisson solver method
+POISSON_SOLVER_PRECOND: JACOBI                                          # poisson solver precondition method
+TOL_POISSON: 1e-07                                                     # poisson tolerance
+
+MIXING_PARAMETER: 0.4                                                  # mixing parameter
+TOL_SCF: 1.00e-04                                                      # scf tolerance
+MAXIT_SCF: 1                                                           # maximum self-consistent steps
+MIXING_PRECOND: none                                                   # mixing precondition method
+PRECOND_KERKER_THRESH: 0.1                                             # mixing precondition kerker thresh
+PULAY_FREQUENCY: 1                                                     # pulay mixing frequency
+
+PRINT_ATOMS: 0                                                          # if print atom position
+PRINT_FORCES: 0                                                         # if print atomic forces
+PRINT_EIGEN: 0                                                          # if print eigenvalues
+PRINT_DENSITY: 0                                                        # if print density
+
+NSTATES: 32                                                            # number of states
+CHEB_DEGREE: 2                                                          # Chebyshev filter order
+RHO_TRIGGER: 1                                                         # number of Chefsi loops in first scf loop
+
+XLSDFT_FLAG: 1                                                         # if XLSDFT method
+XLSDFT_NELEMS: 1 1 1                                                   # topo of elements
+XLSDFT_NCOMMS: 1 1 1                                                   # topo of process groups
+XLSDFT_BUFFERS: 0.0 0.0 0.0                                            # element buffer
+XLSDFT_BC: D D D                                                       # element boundary condition
+XLSDFT_NSTATES: 32                                                     # number of states in each element
+
+FIX_RAND: 1
+MAXIT_CHEFSI: 1
+CHEFSI_PROJECTION_METHOD: 0
