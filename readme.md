@@ -210,6 +210,16 @@ python3 sdc/loaded-control.py --controls 176,177 --candidate 179 --extra 178 \
 
 带载模式分别使用 4 份由计算生成的 32 阶矩阵和一份 640 阶矩阵，保留两组规模各自的逐轮结果。使用 `eigen-replay.py --serial` 可在同一线程依次换核，复核并发结果。校准专用程序还可在独立目录运行 `python3 validation/calibration/check-eigen.py --cores 0,1,2,3 --fixture "$caldir/fixture/calibration-xlsdft" --out "$caldir/eigen"`，验证三类输出的单比特报警，以及对照核之间出现差异时的分类。
 
+
+若各核给出相同结果，可将保存的第一轮矩阵复制到另一台机器，逐项核验本征方程、Cholesky 分解与本征向量的 S 正交性。以下命令在 `build-neon/` 下执行，第二个参数为该次运行的第一个对照核。验证器适用于小端 Linux 上的双精度快照，依赖 C++17 和 SDK 已含的 LAPACK。
+
+```bash
+g++ -std=c++17 -O2 validation/verify-eigen-equations.cpp -llapack deps/install/lib/libopenblas-nosve.a -fopenmp -lgfortran -ldl -lm -o /tmp/verify-eigen-equations
+/tmp/verify-eigen-equations sdc/eigen-example/eigen-0 176
+```
+
+输出记录 S 的二范数条件数、所有本征对中的最大列相对残差、范数后向误差、Cholesky 分量残差和 S 正交性误差。矩阵乘积以 `long double` 累加，同时记录其有效位数。对于病态的 S，解释列相对残差时应同时查看后向误差，并以相同的 H、S 在独立机器复算。
+
 ## 源码与支持范围
 
 | 目录 | 内容 |
