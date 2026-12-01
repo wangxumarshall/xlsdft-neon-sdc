@@ -220,6 +220,18 @@ g++ -std=c++17 -O2 validation/verify-eigen-equations.cpp -llapack deps/install/l
 
 输出记录 S 的二范数条件数、所有本征对中的最大列相对残差、范数后向误差、Cholesky 分量残差和 S 正交性误差。矩阵乘积以 `long double` 累加，同时记录其有效位数。对于病态的 S，解释列相对残差时应同时查看后向误差，并以相同的 H、S 在独立机器复算。
 
+
+### 用同一份密度复核跨板差异
+
+源算例使用 `PRINT_DENSITY: 1` 时，XLSDFT 在退出时把双精度密度写入 `DENSITY_OUT`。将整份目录复制到另一台板上，保持晶胞、离子、网格、MPI 拓扑、随机种子及程序一致。以下命令在 `build-neon/` 下执行。两台先固定相同的每 rank 线程数，并分别重复运行。另设 `--threads all` 可比较本机原生线程布局。
+
+```bash
+python3 sdc/frozen-step.py --case sdc/case5120 --density /path/to/DENSITY_OUT \
+  --threads 6 --out /path/to/new-observation
+```
+
+程序读取相同密度，重新建立波函数。每个 rank 写出第一个滤波数组摘要及第一组完整本征值后，驱动会主动结束这次观测，并在 `result.json` 中记下停止原因、实际绑定、静电势样本与快照摘要。验收看 `valid`、`reason` 和 `problems`。主动结束时 MPI 启动器可能返回非零。该观测只覆盖首个局部求解阶段；完整 SCF 的退出状态由正常运行单独记录。跨板比较先核对 `plan.json` 中的密度、输入文件和程序 SHA-256，再对齐 MPI rank 与能带下标。
+
 ## 源码与支持范围
 
 | 目录 | 内容 |
