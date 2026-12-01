@@ -10,7 +10,9 @@ parser.add_argument('--scan',action='store_true',help='one additional run on eve
 parser.add_argument('--jobs',type=int,default=8);parser.add_argument('--case',type=Path,default=root/'sdc/case')
 parser.add_argument('--out',required=True,type=Path)
 parser.add_argument('--timeout',type=int,default=150,help='per-trial time limit in seconds')
+parser.add_argument('--paired-rounds',type=int,default=0,help='additional simultaneous rounds on each control and target CPU')
 a=parser.parse_args();controls=list(map(int,a.controls.split(',')));targets=list(map(int,a.targets.split(',')))
+if a.paired_rounds < 0 or a.jobs < 1: parser.error('invalid round or worker count')
 if a.timeout < 1: parser.error('timeout must be positive')
 available=sorted(os.sched_getaffinity(0));out=a.out.resolve();out.mkdir(parents=True,exist_ok=False)
 if len(set(controls))<2 or set(targets)&set(controls) or not set(controls+targets)<=set(available):parser.error('invalid controls, target or offline CPU')
@@ -83,6 +85,15 @@ if not ref or any(r['status']!='MATCH' for r in records):raise SystemExit('Unsta
 order=[('cross-%d-%d'%(i,c),c) for i,c in enumerate(targets+controls+list(reversed(targets))+list(reversed(controls))+targets)]
 for label,c in order:
     rec,s=trial(label,c);compare(rec,s,ref);keep((rec,s));save()
+if a.paired_rounds:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(a.jobs,len(controls+targets))) as ex:
+        for i in range(a.paired_rounds):
+            wave=[ex.submit(trial,f'paired-{i:03d}-cpu{cpu}',cpu) for cpu in controls+targets]
+            for future in concurrent.futures.as_completed(wave):
+                record,signature=future.result()
+                compare(record,signature,ref)
+                keep((record,signature))
+            save()
 if a.scan:
     with concurrent.futures.ThreadPoolExecutor(max_workers=a.jobs) as pool:
         futures=[pool.submit(trial,'scan-%d'%c,c) for c in available]

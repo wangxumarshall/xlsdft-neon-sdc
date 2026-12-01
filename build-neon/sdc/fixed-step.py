@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Compare fixed-iteration production-width XLSDFT arrays with two controls bracketing target replays."""
-import argparse, collections, hashlib, json, math, os, re, resource, subprocess, time
+import argparse, hashlib, json, math, os, re, resource, subprocess, time
 from pathlib import Path
 
 p=argparse.ArgumentParser(description=__doc__)
@@ -38,12 +38,13 @@ def run(index,cpu,dump=None):
     rows=[r.split('\t') for r in trace.read_text().splitlines()] if trace.exists() else []
     text=(directory/'run.log').read_text(errors='replace')
     energy=re.findall(r'^Etot\s*=\s*(\S+)',text,re.M)
-    valid=(rc==0 and 'The program took' in text and bool(energy) and math.isfinite(float(energy[-1]))
+    iterations=re.findall(r'iteration:\s*(\d+), scf error = ([+-]?\d+(?:\.\d+)?(?:[Ee][+-]?\d+)?)',text)
+    valid=(len(iterations)==1 and iterations[0][0]=='1' and rc==0 and 'The program took' in text and bool(energy) and math.isfinite(float(energy[-1]))
            and bool(rows) and all(len(r)==7 and int(r[4])==cpu and int(r[5])==0 for r in rows)
            and {r[1] for r in rows}=={'filtered-waves','eigenvalues','density'})
     signature=[r[:4]+r[5:] for r in rows]
     return dict(cpu=cpu,rc=rc,valid=bool(valid),seconds=round(time.monotonic()-t,3),signature=signature,
-                energy=float(energy[-1]) if energy else None)
+                energy=float(energy[-1]) if energy else None, iterations=iterations)
 records=[];first_diff=None
 for i,cpu in enumerate(cpus):
     rec=run(i,cpu,first_diff)
@@ -51,6 +52,7 @@ for i,cpu in enumerate(cpus):
         a,b=records[0]['signature'],rec['signature']
         first=next((j for j in range(min(len(a),len(b))) if a[j]!=b[j]),None)
         if first is None and len(a)!=len(b):first=min(len(a),len(b))
+        rec['energy_equal']=(rec['energy']==records[0]['energy'])
         rec['first_difference']=first
         if first is not None and first_diff is None:first_diff=first
     records.append(rec)
