@@ -2,14 +2,47 @@
 
 这个仓库提供 XLSDFT 实空间密度泛函计算的源码、可离线构建的数值依赖、硅算例和逐核重复计算工具。推荐入口是 `build-neon/run-neon`。它按 NUMA 拓扑分配本机的 MPI 进程和 OpenMP 线程。NEON 版本使用 128 位 Advanced SIMD 实现 Hamiltonian 有限差分和 Chebyshev 滤波。
 
-## 适用环境
+## 离线构建与验收
+
+Git 主仓库直接保存 AArch64 openEuler 24.03 LTS SP3 用户空间、GCC/G++/GFortran、Open MPI、CMake、开发头文件和运行库。16 个普通 Git 文件组成 SDK，逐片校验值在 `offline/sdk.sha256`，已安装软件包的版本、架构和来源 RPM 名称在 `offline/packages.tsv`。首次取得整个仓库后可以断网构建，无需访问软件源、容器镜像仓库或 Git LFS。
+
+在 AArch64 Linux 主机准备 Git、Bash、tar、sha256sum 及 Podman。主机已有 root 权限和 util-linux 时，也可使用随附的 chroot 启动方式。两种方式都使用主机内核，创建仅有回环接口的网络环境。请保留约 6 GiB 空闲空间，并从仓库根目录运行
+
+```bash
+git clone https://github.com/wangxumarshall/xlsdft-neon-sdc.git
+cd xlsdft-neon-sdc
+JOBS=8 bash offline/build.sh "$HOME/xlsdft-offline-build"
+```
+
+参数是一个新的或空的工作目录。脚本校验分片，从当前 Git 提交导出源码，离线构建三套第三方数值库与两个 XLSDFT 可执行文件，检查动态链接，然后以真实 8 原子 Si 输入执行 SCF 并校验残差和总能量。编译日志、`smoke/run.log` 和 ELF 均保存在工作目录。使用 root 的 chroot 后端时可运行
+
+```bash
+sudo env XLSDFT_OFFLINE_BACKEND=chroot JOBS=8 \
+  bash offline/build.sh /var/tmp/xlsdft-clean
+```
+
+Podman 用户可在同一 SDK 内继续运行自己的算例。在上面的构建成功后，下面的命令在断网容器里再次运行 8 原子输入
+
+```bash
+image="localhost/xlsdft-sdk:$(sha256sum offline/sdk.sha256 | cut -c1-16)"
+podman run --rm --pull=never --network=none --userns=keep-id \
+  -e HOME=/tmp -e OMPI_ALLOW_RUN_AS_ROOT=1 -e OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 \
+  -v "$HOME/xlsdft-offline-build:/work:Z" -w /work/smoke \
+  "$image" /work/build-neon/run-neon --threads 1 Si
+```
+
+SDK 从全新的安装根目录用 openEuler 签名软件包生成。`offline/make-sdk.sh` 保留打包步骤。发行版软件源可能后续更新，复现实验时使用仓库中的分片和版本清单。
+
+自定义输入、外部赝势和原始 920F 专有库的适用范围见下文。原始专用构建配置用于阅读和对照。离线验收覆盖本仓库的通用 ARM 和 NEON 移植版本。
+
+## 使用宿主机工具链
 
 已在 openEuler 24.03、GCC 12、Open MPI 4.1 的 AArch64 Linux 节点上构建。TSV110 单板实测为 2 个插槽、4 个 NUMA 节点、128 个在线 CPU。构建时检测本机 CPU，显式添加 `+nosve`。更换 CPU 型号后，请在新机器重新编译。启动器依赖 Linux 的 CPU affinity 和 NUMA sysfs，使用 Open MPI 的单板共享内存传输。
 
 以下命令以普通用户运行，安装系统软件包时需要管理员权限。在 openEuler 24.03 上准备开发环境可使用
 
 ```bash
-sudo dnf install git gcc gcc-c++ gcc-gfortran make cmake python3 pkgconf-pkg-config \
+sudo dnf install git gcc gcc-c++ gcc-gfortran make cmake python3 pkgconf \
   binutils openmpi openmpi-devel fftw-devel lapack-devel openblas-devel \
   jsoncpp-devel openssl-devel
 command -v mpicc mpicxx mpifort mpirun
@@ -80,6 +113,8 @@ python3 sdc/replay.py --controls 120,121 --targets 122,123 --scan --jobs 8 \
 ```
 
 每次运行绑定一个 CPU，以相同输入计算滤波后的波函数、本征值和电子密度的 SHA-256。查看 `summary.json` 的状态、覆盖核数、退出码、SCF 残差和首个不同事件。各次运行的 `rank0.tsv` 和日志保存在对应子目录。出现差异时应结合交叉复跑、位级原始数据和独立数值对照判断。未收敛、异常退出、绑核失效及非有限值各自记录。零差异仅说明本次工作负载和观测时段的结果。
+
+需要检查并行线程映射时，可用 `sdc/thread-swap.py --fixed 116,117,118 --control 120 --targets 122,123 --out sdc/swap-test` 固定前三个工作线程，只交换最后一个线程。对照核自身的重复运行用于衡量浮点归约次序引起的波动。
 
 TSV110 另提供独立的指令自检。在确认 `/proc/cpuinfo` 支持该机型的扩展后，可运行下列命令。程序按指令组记录唯一 CPU 数、线程 CPU 时间和错误数。其他微架构应单独适配 MIDR 检查及指令集合。
 

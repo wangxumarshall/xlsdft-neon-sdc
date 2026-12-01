@@ -22,3 +22,9 @@ a.out
 transpose_chefsi_ut
 untile_16_ut
 verify_untile_sim_dump
+/build-neon/sdc/swap-*/
+/build-neon/benchmark/si32/times.tsv
+/build-neon/validation/modes/*/
+/build-neon/validation/*.csv
+/build-neon/validation/isa-audit.txt
+/build-neon/validation/modes/*results.json
