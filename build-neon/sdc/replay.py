@@ -9,7 +9,9 @@ parser.add_argument('--targets',required=True,help='comma-separated CPU ids')
 parser.add_argument('--scan',action='store_true',help='one additional run on every permitted online CPU')
 parser.add_argument('--jobs',type=int,default=8);parser.add_argument('--case',type=Path,default=root/'sdc/case')
 parser.add_argument('--out',required=True,type=Path)
+parser.add_argument('--timeout',type=int,default=150,help='per-trial time limit in seconds')
 a=parser.parse_args();controls=list(map(int,a.controls.split(',')));targets=list(map(int,a.targets.split(',')))
+if a.timeout < 1: parser.error('timeout must be positive')
 available=sorted(os.sched_getaffinity(0));out=a.out.resolve();out.mkdir(parents=True,exist_ok=False)
 if len(set(controls))<2 or set(targets)&set(controls) or not set(controls+targets)<=set(available):parser.error('invalid controls, target or offline CPU')
 case=a.case.resolve();exe=root/'xlsdft'
@@ -31,7 +33,7 @@ def trial(label,cpu,dump=None):
     env=dict(os.environ,OMP_NUM_THREADS='1',OMP_THREAD_LIMIT='1',OMP_DYNAMIC='FALSE',OPENBLAS_NUM_THREADS='1',
         OMP_PLACES='{%d}'%cpu,OMP_PROC_BIND='true',OMPI_MCA_pml='ob1',OMPI_MCA_btl='self,vader',XLSDFT_SDC_TRACE=str(d))
     if dump is not None:env['XLSDFT_SDC_DUMP']=str(dump)
-    cmd=['timeout','-k','10','150','mpirun','--bind-to','none','-np','1','taskset','-c',str(cpu),str(exe),'-name','Si']
+    cmd=['timeout','-k','10',str(a.timeout),'mpirun','--bind-to','none','-np','1','taskset','-c',str(cpu),str(exe),'-name','Si']
     t=time.monotonic();freq=f'/sys/devices/system/cpu/cpu{cpu}/cpufreq/scaling_cur_freq';f0=read(freq)
     with (d/'run.log').open('w') as log:rc=subprocess.run(cmd,cwd=d,env=env,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT).returncode
     result=dict(label=label,cpu=cpu,rc=rc,seconds=round(time.monotonic()-t,3),khz_before=f0,khz_after=read(freq))
@@ -65,6 +67,15 @@ def compare(record,signature,reference):
             record['observed']=signature[different] if different<len(signature) else None
     write(out/record['label']/'result.json',record)
 baseline=[trial(f'control-{i}-{c}',c) for i,c in enumerate(controls*2)]
+# An incomplete control must never become the reference for a numerical mismatch.
+if any(record['status']!='VALID' or not signature for record,signature in baseline):
+    for record,signature in baseline:
+        if record['status']=='VALID':
+            record['status']='NO_VALIDATED_REFERENCE'
+        keep((record,signature))
+        write(out/record['label']/'result.json',record)
+    save()
+    raise SystemExit('Incomplete or invalid control; comparison skipped')
 ref=baseline[0][1]
 for rec,s in baseline:compare(rec,s,ref);keep((rec,s))
 save()
