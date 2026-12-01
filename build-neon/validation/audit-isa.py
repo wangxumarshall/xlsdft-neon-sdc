@@ -1,11 +1,14 @@
 """Inspect decoded code in the application and its dynamically linked numerical libraries."""
+import argparse
 import hashlib
 from pathlib import Path
 import re
 import subprocess
 
 root = Path(__file__).resolve().parent.parent
-exe = root / "xlsdft"
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--program",type=Path,default=root/"xlsdft")
+exe = parser.parse_args().program.resolve()
 ldd = subprocess.check_output(["ldd", str(exe)], text=True)
 if "not found" in ldd:
     raise SystemExit(ldd)

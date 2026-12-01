@@ -2,16 +2,26 @@
 #include "stencil_neon.h"
 #include <limits>
 #include <utility>
+#ifdef XLSDFT_SDC_BAND_RECHECK
+#include <sched.h>
+#endif
 
 // Each band has its own two halo-padded recurrence vectors throughout all polynomial steps.
 // The zero halo implements the element-local Dirichlet truncation in the original filter.
 namespace neon_filter {
+#ifdef XLSDFT_SDC_BAND_RECHECK
+struct BandPlacement { int begin=-1,end=-1; };
+#endif
 struct Span { size_t first, padded, count; };
 
 template<class T>
 void apply(T* waves,const Vertices_4D& grid,const Stencil<T>& shifted,const T* potential,
            const Effective_potential_nloc<T>& nonlocal,T dv,
-           const std::vector<std::pair<T,T>>& recurrence) {
+           const std::vector<std::pair<T,T>>& recurrence
+#ifdef XLSDFT_SDC_BAND_RECHECK
+           , BandPlacement* placement=nullptr
+#endif
+           ) {
     const size_t nx=grid.ni, ny=grid.nj, nz=grid.nk, bands=grid.nb;
     const size_t ngrid=nx*ny*nz;
     const size_t pitch=((nx+12+7)/8)*8, plane=pitch*(ny+12), volume=plane*(nz+12);
@@ -45,6 +55,9 @@ void apply(T* waves,const Vertices_4D& grid,const Stencil<T>& shifted,const T* p
         std::vector<T> coeff(nonlocal.offsets.empty()?0:nonlocal.offsets.back());
         #pragma omp for schedule(static)
         for(size_t band=0;band<bands;++band) {
+#ifdef XLSDFT_SDC_BAND_RECHECK
+            if (placement) placement[band].begin=sched_getcpu();
+#endif
             T *cur=v0.data(),*out=v1.data(),*wave=waves+band*ngrid;
             for(size_t z=0;z<nz;++z) for(size_t y=0;y<ny;++y)
                 std::copy_n(wave+(z*ny+y)*nx,nx,cur+origin+z*plane+y*pitch);
@@ -121,6 +134,9 @@ void apply(T* waves,const Vertices_4D& grid,const Stencil<T>& shifted,const T* p
             }
             for(size_t z=0;z<nz;++z) for(size_t y=0;y<ny;++y)
                 std::copy_n(cur+origin+z*plane+y*pitch,nx,wave+(z*ny+y)*nx);
+#ifdef XLSDFT_SDC_BAND_RECHECK
+            if (placement) placement[band].end=sched_getcpu();
+#endif
         }
     }
 }

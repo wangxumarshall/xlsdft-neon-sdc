@@ -1,6 +1,9 @@
 #include "sdc_witness.h"
 #include "chefsi.h"
 #include "chefsi_neon_filter.h"
+#ifdef XLSDFT_SDC_BAND_RECHECK
+#include "sdc_band_recheck.h"
+#endif
 #pragma message("Building with chefsi_double.cpp.")
 
 
@@ -729,7 +732,12 @@ void Chefsi<T>::chebyshev_filtering_column_wise_mp(
             factors.emplace_back(T(2)*next/e,-sigma*next);
             sigma=next;
         }
-        neon_filter::apply(eigen_vectors,local_vertices_4d,stencil_temp,Vloc,Vnloc,
+#ifdef XLSDFT_SDC_BAND_RECHECK
+        neon_filter::apply_checked(
+#else
+        neon_filter::apply(
+#endif
+            eigen_vectors,local_vertices_4d,stencil_temp,Vloc,Vnloc,
                            T(this->mesh_control.delta_V),factors);
         stencil_temp.destructor_mp();
         #ifdef ENABLE_CHEFSI_TIMER

@@ -33,3 +33,6 @@ verify_untile_sim_dump
 /build-neon/sdc/displaced-board-*/
 /build-neon/sdc/kernel-observation-*.txt
 /build-neon/sdc/full5120-*/
+/build-neon/xlsdft-recheck
+/build-neon/sdc/bands-*/
+/build-neon/sdc/verified-board-*/

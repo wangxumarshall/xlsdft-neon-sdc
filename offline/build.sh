@@ -23,9 +23,9 @@ cat >"$work/verify.sh" <<'BUILD'
 set -euo pipefail
 cd /work
 bash build-nosve/build-deps.sh
-make -C build-neon -j"$JOBS" >build-neon.log 2>&1
+make -C build-neon -j"$JOBS" xlsdft xlsdft-recheck >build-neon.log 2>&1
 make -C build-nosve -j"$JOBS" >build-nosve.log 2>&1
-for bin in build-neon/xlsdft build-nosve/xlsdft; do
+for bin in build-neon/xlsdft build-neon/xlsdft-recheck build-nosve/xlsdft; do
     ldd "$bin" | tee "$bin.ldd"
     if grep -Fq 'not found' "$bin.ldd"; then exit 1; fi
 done

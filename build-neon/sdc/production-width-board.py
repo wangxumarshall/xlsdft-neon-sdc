@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Run the four-element production-width job and keep rank-local checkpoint and memory evidence."""
-import argparse, json, os, re, signal, subprocess, time
+import argparse, collections, json, math, os, re, signal, subprocess, time
 from pathlib import Path
 
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('--out',required=True,type=Path)
+p.add_argument('--recheck',action='store_true',help='use xlsdft-recheck and compare the same bands on independent cores')
 p.add_argument('--timeout',type=int,default=1800)
 args=p.parse_args()
 root=Path(__file__).resolve().parents[1]
@@ -18,8 +19,12 @@ def available_gib():
 before=available_gib()
 if before<16: raise SystemExit('Less than 16 GiB available for the four-rank production-width job')
 env=dict(os.environ,XLSDFT_SDC_TRACE=str(out))
+command=['python3',str(root/'sdc/monitor-job.py'),str(out),'Si']
+if args.recheck:
+    env['XLSDFT_BAND_RECHECK_DIR']=str(out)
+    command.extend(['--program',str(root/'xlsdft-recheck')])
 with (out/'monitor.log').open('w') as log:
-    proc=subprocess.Popen(['python3',str(root/'sdc/monitor-job.py'),str(out),'Si'],env=env,
+    proc=subprocess.Popen(command,env=env,
                           stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
     start=time.monotonic();minimum=before;reason=None
     while proc.poll() is None:
@@ -32,7 +37,7 @@ with (out/'monitor.log').open('w') as log:
                 os.killpg(proc.pid,signal.SIGKILL);proc.wait()
             break
         time.sleep(1)
-files=sorted(out.glob('rank*.tsv'))
+files=sorted(f for f in out.glob('rank*.tsv') if f.stem[4:].isdigit())
 counts={};nonfinite=0
 for trace in files:
     rows=[l.split('\t') for l in trace.read_text().splitlines()]
@@ -43,6 +48,23 @@ energy=re.findall(r'^Etot\s*=\s*(\S+)',text,re.M)
 result=dict(rc=proc.returncode,stop_reason=reason,before_available_gib=before,min_available_gib=minimum,
             seconds=round(time.monotonic()-start,2),events_per_rank=counts,nonfinite=nonfinite,
             total_energy=float(energy[-1]) if energy else None,normal_exit='The program took' in text)
+if args.recheck:
+    band_counts=collections.Counter();pairs=collections.Counter();value_count=0
+    band_files=sorted(out.glob('rank*-bands.tsv'))
+    for f in band_files:
+        for line in f.read_text().splitlines():
+            row=line.split('\t')
+            band_counts[row[8]]+=1
+            pairs[row[2]+'>'+row[4]]+=1
+            value_count+=int(row[6])
+    result.update(band_status=dict(band_counts),band_pairs=dict(pairs),sampled_values=value_count,
+                  verifying_ranks=len(band_files))
+valid=(proc.returncode==0 and reason is None and result['normal_exit'] and nonfinite==0 and
+       len(counts)==4 and set(counts.values())=={3} and result['total_energy'] is not None and
+       math.isfinite(result['total_energy']))
+if args.recheck:
+    valid=valid and len(band_files)==4 and set(band_counts)=={'CROSS_CPU_MATCH'}
+result['valid']=valid
 (out/'result.json').write_text(json.dumps(result,indent=2))
 print(json.dumps(result),flush=True)
-
+raise SystemExit(0 if valid else 1)

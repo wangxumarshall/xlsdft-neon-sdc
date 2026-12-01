@@ -10,6 +10,14 @@ all: xlsdft
 obj/%.o: src/%.cpp Makefile
 	@mkdir -p obj
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
-xlsdft: $(objects) deps/install/lib64/libHYPRE.a deps/install/lib/libopenblas-nosve.a deps/scalapack/build/lib/libscalapack.a
-	$(CXX) -fopenmp -o $@ $(objects) deps/install/lib64/libHYPRE.a deps/scalapack/build/lib/libscalapack.a -llapacke -llapack deps/install/lib/libopenblas-nosve.a -lfftw3 -lfftw3f -ljsoncpp -lgfortran -lm -ldl -lcrypto
--include $(objects:.o=.d)
+recheck_objects = $(filter-out obj/chefsi_double.o,$(objects)) obj/chefsi_double-recheck.o
+obj/chefsi_double-recheck.o: src/chefsi_double.cpp Makefile
+	@mkdir -p obj
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -DXLSDFT_SDC_BAND_RECHECK -c $< -o $@
+xlsdft: link_objects = $(objects)
+xlsdft-recheck: link_objects = $(recheck_objects)
+xlsdft: $(objects)
+xlsdft-recheck: $(recheck_objects)
+xlsdft xlsdft-recheck: deps/install/lib64/libHYPRE.a deps/install/lib/libopenblas-nosve.a deps/scalapack/build/lib/libscalapack.a
+	$(CXX) -fopenmp -o $@ $(link_objects) deps/install/lib64/libHYPRE.a deps/scalapack/build/lib/libscalapack.a -llapacke -llapack deps/install/lib/libopenblas-nosve.a -lfftw3 -lfftw3f -ljsoncpp -lgfortran -lm -ldl -lcrypto
+-include $(objects:.o=.d) obj/chefsi_double-recheck.d
