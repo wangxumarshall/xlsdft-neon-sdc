@@ -127,6 +127,8 @@ python3 sdc/replay.py --controls 120,121 --targets 122,123 --scan --jobs 8 \
 
 原始算例每个元素有 640 个态。要复核其局部计算，可运行 `python3 sdc/fixed-step.py --control 120 --targets 122,123 --out sdc/width640-test`。随附的 `sdc/case640` 使用原始 10.0/9.2/9.2 缓冲和相应的局部网格宽度，在一个 8 原子元素上执行固定一步。工具比较中间数组和能量，并保留对照–目标–对照序列。其能量是固定步的输出，完整 5120 原子自洽收敛需要独立验证。运行前请为每个同时执行的实例留出足够内存。
 
+四元素整板输入位于 `sdc/case640-mpi4`。在 `build-neon` 下运行 `python3 sdc/production-width-board.py --out sdc/wideboard-test`，可用 4 个 MPI rank 同时处理 32 个 Si 原子，每个元素保留 640 个态。程序保留每个 rank 的检查点、整板线程采样和可用内存水位；这里也只运行固定一步。
+
 需要检查并行线程映射时，可用 `sdc/thread-swap.py --fixed 116,117,118 --control 120 --targets 122,123 --out sdc/swap-test` 固定前三个工作线程，只交换最后一个线程。对照核自身的重复运行用于衡量浮点归约次序引起的波动。
 
 TSV110 另提供独立的指令自检。在确认 `/proc/cpuinfo` 支持该机型的扩展后，可运行下列命令。程序按指令组记录唯一 CPU 数、线程 CPU 时间和错误数。其他微架构应单独适配 MIDR 检查及指令集合。

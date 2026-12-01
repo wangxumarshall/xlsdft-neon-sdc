@@ -29,3 +29,4 @@ verify_untile_sim_dump
 /build-neon/validation/isa-audit.txt
 /build-neon/validation/modes/*results.json
 /build-neon/sdc/width640-*/
+/build-neon/sdc/wideboard-*/
