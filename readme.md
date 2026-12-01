@@ -198,6 +198,18 @@ python3 sdc/loaded-control.py --controls 176,177 --candidate 179 --extra 178 \
 
 脚本给前景预留上述四个核，将其余可用 CPU 按 NUMA 分组，启动独立的 640 态 XLSDFT 作业作为负载。小体系的逐核复算记录原始数组与相同输入的能量；四线程试验对同一能带跨核复算。640 态模式依次在对照、候选、候选、对照上计算固定一步。运行前按每组 4 GiB 和额外 8 GiB 余量检查可用内存，运行中记录后台实际 CPU 时间、线程与前景物理核的交集和内存余量。不同工作负载的历史故障率仅供解释对照板选择。
 
+要检验广义本征求解，可使用诊断版从正在执行的 XLSDFT 投影步骤读取哈密顿矩阵 H 和重叠矩阵 S 的上三角。两个对照核与一个候选核各自对相同输入执行原有的单线程 LAPACK 求解，第四个核比较全部本征值、上三角 Cholesky 因子和全部本征向量。结果文件包含实际 CPU、LAPACK 返回码、差异位置、原始位模式和首次异常快照。保存的首轮对照另用独立标量计算抽查 H·V=S·V·Λ 和 S=UᵀU，每组残差取 16 个预定矩阵坐标。特征向量符号或简并子空间的基底会随实现变化，应在相同程序、库和输入上先建立对照核的一致性。
+
+```bash
+make -j8 xlsdft-recheck
+python3 sdc/eigen-replay.py --cores 176,177,179,178 --case sdc/case-displaced \
+  --events 4 --rounds 16 --out sdc/eigen-example
+python3 sdc/loaded-control.py --controls 176,177 --candidate 179 --extra 178 \
+  --eigen-program ./xlsdft-recheck --eigen-rounds 2000 --out sdc/eigen-loaded-example
+```
+
+带载模式分别使用 4 份由计算生成的 32 阶矩阵和一份 640 阶矩阵，保留两组规模各自的逐轮结果。使用 `eigen-replay.py --serial` 可在同一线程依次换核，复核并发结果。校准专用程序还可在独立目录运行 `python3 validation/calibration/check-eigen.py --cores 0,1,2,3 --fixture "$caldir/fixture/calibration-xlsdft" --out "$caldir/eigen"`，验证三类输出的单比特报警，以及对照核之间出现差异时的分类。
+
 ## 源码与支持范围
 
 | 目录 | 内容 |

@@ -3,6 +3,7 @@
 #include "chefsi_neon_filter.h"
 #ifdef XLSDFT_SDC_BAND_RECHECK
 #include "sdc_band_recheck.h"
+#include "sdc_eigen_recheck.h"
 #endif
 #pragma message("Building with chefsi_double.cpp.")
 
@@ -881,6 +882,11 @@ void Chefsi<T>::subspace_diagonalization_mp(T* const __restrict__ hp, T* const _
         if (this->dp_domain_vertices.get_comm_rank() == 0) {
             
             #ifdef USE_LAPACK
+#ifdef XLSDFT_SDC_BAND_RECHECK
+            sdc_eigen::check<T>(nstate,hp,mp,[nstate](T* h,T* s,T* w) {
+                return Linalg::LAPACKE__sygvd_org<T>(LAPACK_COL_MAJOR,1,'V','U',nstate,h,nstate,s,nstate,w);
+            });
+#endif
             int info = Linalg::LAPACKE__sygvd_org<T>(LAPACK_COL_MAJOR, 1, 'V', 'U', nstate,
                                                hp, nstate, mp, nstate, eigen_values);
             if(info != 0) {

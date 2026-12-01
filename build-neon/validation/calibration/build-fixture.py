@@ -18,6 +18,15 @@ def build(root, out):
     shutil.copyfile(root/'src/chefsi_double.cpp',out/'chefsi_double.cpp')
     transplant(root/'src/include/sdc_band_recheck.h','sdc_band_recheck.h','    int rank=0;',
                '    calibration::band(event,waves,repeated.data(),bands,n,selected);')
+    transplant(root/'src/include/sdc_eigen_recheck.h','sdc_eigen_recheck.h','        const int observer=sched_getcpu();',
+               """        if(round==2 && calibration::enabled(event)) {
+            const std::string mode=calibration::mode();const auto index=calibration::number("XLSDFT_CAL_INDEX");
+            auto alter=[&](auto& values) {values.at(index)=calibration::changed(values.at(index));};
+            if(mode=="eigen-target-values")alter(result[2].w);
+            if(mode=="eigen-target-cholesky")alter(result[2].s);
+            if(mode=="eigen-target-vectors")alter(result[2].h);
+            if(mode=="eigen-control-values")alter(result[1].w);
+        }""")
     transplant(root/'src/sdc_witness.cpp','sdc_witness.cpp','    unsigned char digest',
                '    std::vector<T> calibration_values;\n    calibration::witness(t.sequence,values,n,calibration_values);')
     instructions=subprocess.check_output(['make','-n','-W','src/chefsi_double.cpp','-W','src/sdc_witness.cpp','xlsdft-recheck'],cwd=root,text=True)

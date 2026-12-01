@@ -21,6 +21,8 @@ p.add_argument('--extra',type=int,required=True,help='fourth CPU for the cross-c
 p.add_argument('--case',type=Path,default=root/'sdc/case-displaced')
 p.add_argument('--background-case',type=Path,default=root/'sdc/case640')
 p.add_argument('--group-size',type=int,default=8)
+p.add_argument('--eigen-program',type=Path,help='run the three-CPU live eigensolve comparison with this clean diagnostic XLSDFT executable')
+p.add_argument('--eigen-rounds',type=int,default=2000,help='number of 640-state matrix repeats per CPU')
 p.add_argument('--width-only',action='store_true',help='run the 640-state single-core control/target/target/control sequence under load')
 p.add_argument('--rounds',type=int,default=128)
 p.add_argument('--timeout',type=int,default=7200,help='total wall time in seconds')
@@ -29,7 +31,8 @@ a=p.parse_args();out=a.out.resolve()
 controls=list(map(int,a.controls.split(',')))
 foreground=controls+[a.candidate,a.extra]
 allowed=set(os.sched_getaffinity(0))
-if len(controls)!=2 or len(set(foreground))!=4 or not set(foreground)<=allowed or min(a.rounds,a.group_size,a.timeout)<1:
+if a.width_only and a.eigen_program:p.error('select one foreground protocol')
+if len(controls)!=2 or len(set(foreground))!=4 or not set(foreground)<=allowed or min(a.rounds,a.group_size,a.timeout,a.eigen_rounds)<1:
     p.error('require two controls, four distinct available CPUs and positive limits')
 def expand(s):
     ids=set()
@@ -100,11 +103,22 @@ phases=[
 if a.width_only:
     phases=[('production-width',base+[str(root/'sdc/fixed-step.py'),'--control',str(controls[0]),'--targets',str(a.candidate),
           '--case',str(a.background_case.resolve()),'--timeout','1800','--out',str(out/'width')])]
+if a.eigen_program:
+    cores=','.join(map(str,(controls[0],controls[1],a.candidate,a.extra)))
+    phases=[]
+    for phase,case,events,rounds in [('eigen32',a.case,4,(a.eigen_rounds+3)//4),
+                                    ('eigen640',a.background_case,1,a.eigen_rounds)]:
+        phases.append((phase,base+[str(root/'sdc/eigen-replay.py'),'--cores',cores,'--case',str(case.resolve()),'--program',str(a.eigen_program.resolve()),
+                  '--rounds',str(rounds),'--events',str(events),'--timeout',str(a.timeout),'--out',str(out/phase)]))
 save(out/'plan.json',dict(foreground=foreground,groups=groups,rounds=a.rounds,binary=hashlib.sha256(exe.read_bytes()).hexdigest(),
      checked_binary=hashlib.sha256((root/'xlsdft-recheck').read_bytes()).hexdigest(),case=str(a.case.resolve()),background_case=str(a.background_case.resolve()),
      commands=phases,background_inputs={x.name:hashlib.sha256(x.read_bytes()).hexdigest() for x in a.background_case.glob('Si.*')},
      foreground_inputs={x.name:hashlib.sha256(x.read_bytes()).hexdigest() for x in a.case.glob('Si.*')}))
 def verdict(phase):
+    if phase.startswith('eigen'):
+        r=json.loads((out/phase/'result.json').read_text());counts=collections.Counter()
+        for event in r['events']:counts.update(event['states'])
+        return dict(counts),r['valid']
     if phase=='serial-controls-and-paired':
         j=json.loads((out/'paired/summary.json').read_text());counts=j['counts']
         return counts,counts=={'MATCH':4+7+3*a.rounds}
