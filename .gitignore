@@ -36,3 +36,4 @@ verify_untile_sim_dump
 /build-neon/xlsdft-recheck
 /build-neon/sdc/bands-*/
 /build-neon/sdc/verified-board-*/
+/build-neon/sdc/window32-*/

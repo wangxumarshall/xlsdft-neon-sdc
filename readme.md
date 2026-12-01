@@ -157,6 +157,9 @@ python3 sdc/production-width-board.py --recheck --out sdc/verified-board-test
 
 第一项算例先建立同核对照，再按正序和逆序绑定工作线程，保存自洽残差、能量和 CPU 对。第二项在四个 MPI rank 上运行 32 个硅原子、每元素 640 态的固定步。若自行启动诊断程序，请将 `XLSDFT_BAND_RECHECK_DIR` 指向已创建的可写目录，并为各线程绑定物理核。每个 `rank*-bands.tsv` 依次记录调用编号、能带编号、两次运算开始和结束时的 CPU、数值个数、单值字节数和比较结果。遇到差异时还会记录第一个不同值的位置和原始位模式，并为每个 rank 的首次差异保存输入、首算与复算的二进制数组。应使用同板同核对照、换核重复和同输入独立验证定位差异来源。
 
+
+32 个位移 Si 的历史窗口可用 `python3 sdc/production-width-board.py --historical-window --recheck --out sdc/window32-test` 执行。它保留原始网格的局部尺寸、每元素 640 态和原子实际位移，第一步进行 4 轮滤波，最多观察 3 步 SCF。输出含每步残差和每个 rank 的预期及实际检查点数，便于在约 30 GiB 内存的单板核对原始日志的早期阶段。
+
 ## 源码与支持范围
 
 | 目录 | 内容 |

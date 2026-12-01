@@ -16,7 +16,7 @@ def ticks():
     for path in Path('/proc').glob('[0-9]*/stat'):
         try:
             base=path.parent
-            if (base/'comm').read_text().strip()!='xlsdft' or (base/'cwd').resolve()!=directory:continue
+            if (base/'comm').read_text().strip()!=exe.name[:15] or (base/'cwd').resolve()!=directory:continue
             for thread in (base/'task').iterdir():
                 f=(thread/'stat').read_text().rsplit(')',1)[1].split()
                 vals[int(thread.name)]=(int(f[11])+int(f[12]),int(f[36]))

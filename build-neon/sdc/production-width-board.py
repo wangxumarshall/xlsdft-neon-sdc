@@ -6,12 +6,15 @@ from pathlib import Path
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('--out',required=True,type=Path)
 p.add_argument('--recheck',action='store_true',help='use xlsdft-recheck and compare the same bands on independent cores')
+p.add_argument('--historical-window',action='store_true',
+               help='run the displaced 32-Si input with four initial filters and up to three SCF steps')
 p.add_argument('--timeout',type=int,default=1800)
 args=p.parse_args()
 root=Path(__file__).resolve().parents[1]
 out=args.out.resolve()
 out.mkdir(parents=True,exist_ok=False)
-for f in (root/'sdc/case640-mpi4').glob('Si.*'):
+case=root/'sdc'/('case640-displaced' if args.historical_window else 'case640-mpi4')
+for f in case.glob('Si.*'):
     (out/f.name).symlink_to(f)
 def available_gib():
     text=Path('/proc/meminfo').read_text()
@@ -59,8 +62,19 @@ if args.recheck:
             value_count+=int(row[6])
     result.update(band_status=dict(band_counts),band_pairs=dict(pairs),sampled_values=value_count,
                   verifying_ranks=len(band_files))
-valid=(proc.returncode==0 and reason is None and result['normal_exit'] and nonfinite==0 and
-       len(counts)==4 and set(counts.values())=={3} and result['total_energy'] is not None and
+steps=re.findall(r'^iteration:\s+(\d+), scf error = ([+\-\d.eE]+)\.$',text,re.M)
+steps=[(int(i),float(value)) for i,value in steps]
+config=(case/'Si.inpt').read_text()
+def value(name):
+    return re.search(r'^'+name+r':\s*(\S+)',config,re.M)[1]
+step_count=len(steps)
+expected_events=2*(int(value('RHO_TRIGGER'))+step_count-1)+step_count
+complete=(step_count>0 and [i for i,_ in steps]==list(range(1,step_count+1)) and
+          all(math.isfinite(v) for _,v in steps) and
+          (step_count==int(value('MAXIT_SCF')) or steps[-1][1]<=float(value('TOL_SCF'))))
+result.update(case=case.name,scf=steps,expected_events_per_rank=expected_events)
+valid=(complete and proc.returncode==0 and reason is None and result['normal_exit'] and nonfinite==0 and
+       len(counts)==4 and set(counts.values())=={expected_events} and result['total_energy'] is not None and
        math.isfinite(result['total_energy']))
 if args.recheck:
     valid=valid and len(band_files)==4 and set(band_counts)=={'CROSS_CPU_MATCH'}
