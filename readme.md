@@ -160,6 +160,29 @@ python3 sdc/production-width-board.py --recheck --out sdc/verified-board-test
 
 32 个位移 Si 的历史窗口可用 `python3 sdc/production-width-board.py --historical-window --recheck --out sdc/window32-test` 执行。它保留原始网格的局部尺寸、每元素 640 态和原子实际位移，第一步进行 4 轮滤波，最多观察 3 步 SCF。输出含每步残差和每个 rank 的预期及实际检查点数，便于在约 30 GiB 内存的单板核对原始日志的早期阶段。
 
+## 用已知差异验收 SDC 检测工具
+
+在已完成普通 NEON 构建的 `build-neon` 目录执行以下命令。将示例的 CPU 编号换成本机可用的物理核。校准程序在新的目录中复用现有编译参数和数学库，单独构建两份测试对象并链接为 `calibration-xlsdft`。常规 `xlsdft` 和 `xlsdft-recheck` 的构建不包含校准代码。
+
+```bash
+make -j8 xlsdft xlsdft-recheck
+caldir=$(mktemp -d)
+python3 validation/calibration/build-fixture.py "$caldir/fixture"
+python3 validation/calibration/check-bands.py --cores 0,1,2,3 \
+  --fixture "$caldir/fixture/calibration-xlsdft" --out "$caldir/bands"
+python3 validation/calibration/check-replay.py --cores 0,1,2 \
+  --fixture "$caldir/fixture/calibration-xlsdft" --out "$caldir/replay"
+python3 validation/calibration/check-complement.py --cpu 2 \
+  --fixture "$caldir/fixture/calibration-xlsdft" --out "$caldir/complement"
+```
+
+- `check-bands.py` 预先指定滤波调用、能带、数组元素和位。它覆盖首算与复算的单边差异、相同有限值变化、未抽中能带、双侧 NaN，以及正反绑核的干净运行。对每次有限失配，验收程序独立读取两个完整的二进制数组，核对实际 CPU 对、首个异常元素、异或位和对应字节。
+- `check-replay.py` 在两个对照核及一个目标核运行真实的逐核复算入口。测试只改变目标核送入数组见证函数的数值副本，预期在滤波波函数、本征值和密度三种阶段捕获单比特失配，并验证带有 NaN 的密度样本分类。对照和目标应输出相同的最终打印能量。
+- `check-complement.py` 使用固定的单线程计算顺序和完整 2,048,000 字节波函数，与正式诊断版建立对照。它验证未抽中能带和两侧同向改变的数据在全数组见证上的可见性。
+- 对已完成的普通单核复算批次，可运行 `python3 validation/calibration/check-traces.py --out "$caldir/schema.json" sdc/evidence-你的批次`。给定 `--band-trial 四线程运行目录` 时还会检查跨核样本被截断、重复或 CPU 映射被破坏的情况。
+
+校准产生的差异来自测试程序，有独立的测试目录、计划、二进制摘要和预期结果。自然硬件 SDC 的归因仍需正式程序原始证据和换核复测。跨核抽样对一次滤波调用的空间覆盖率为抽取能带数除以该次能带总数，轮换覆盖多个调用时，同一能带的输入可能已经变化。
+
 ## 源码与支持范围
 
 | 目录 | 内容 |

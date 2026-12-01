@@ -2,6 +2,7 @@
 """Replay XLSDFT one hardware core per process and retain the first differing numerical array."""
 import argparse,concurrent.futures,csv,datetime,hashlib,itertools,json,math,os,platform,re,struct,subprocess,time
 from pathlib import Path
+from trace_validation import trace_issue,compare_valid
 root=Path(__file__).resolve().parents[1]
 parser=argparse.ArgumentParser()
 parser.add_argument('--controls',required=True,help='two comma-separated control CPUs in the same NUMA domain as the candidate')
@@ -48,8 +49,9 @@ def trial(label,cpu,dump=None):
     result.update(events=len(sig),Etot=float(energy[-1]) if energy else None,scf_error=float(errs[-1]) if errs else None,
         trace_sha256=hashlib.sha256(json.dumps(sig,separators=(',',':')).encode()).hexdigest())
     tol=float(re.search(r'(?m)^TOL_SCF:\s*(\S+)',(d/'Si.inpt').read_text())[1])
+    issue=trace_issue(rows,text,cpu)
     if rc or not energy or not errs or 'The program took' not in text:result['status']='INCOMPLETE'
-    elif not rows or len(sig)!=len(rows) or any(int(r[4])!=cpu for r in rows):result['status']='INVALID_TRACE_OR_AFFINITY'
+    elif issue:result.update(status='INVALID_TRACE_OR_AFFINITY',trace_issue=issue)
     elif any(int(r[5]) for r in rows) or not math.isfinite(result['Etot']):result['status']='NONFINITE'
     elif float(errs[-1])>tol:result['status']='UNCONVERGED'
     else:result['status']='VALID'
@@ -60,13 +62,7 @@ def save():
     write(out/'summary.json',dict(counts={s:sum(r['status']==s for r in records) for s in sorted({r['status'] for r in records})},
          unique_cpus=len({r['cpu'] for r in records}),edac_after=edac(),trials=records))
 def compare(record,signature,reference):
-    if record['status']=='VALID':
-        different=next((i for i,(x,y) in enumerate(itertools.zip_longest(reference,signature)) if x!=y),None)
-        record['status']='MATCH' if different is None else 'MISMATCH'
-        record['first_different_event']=different
-        if different is not None:
-            record['expected']=reference[different] if different<len(reference) else None
-            record['observed']=signature[different] if different<len(signature) else None
+    compare_valid(record,signature,reference,reference_energy)
     write(out/record['label']/'result.json',record)
 baseline=[trial(f'control-{i}-{c}',c) for i,c in enumerate(controls*2)]
 # An incomplete control must never become the reference for a numerical mismatch.
@@ -79,6 +75,7 @@ if any(record['status']!='VALID' or not signature for record,signature in baseli
     save()
     raise SystemExit('Incomplete or invalid control; comparison skipped')
 ref=baseline[0][1]
+reference_energy=baseline[0][0]['Etot']
 for rec,s in baseline:compare(rec,s,ref);keep((rec,s))
 save()
 if not ref or any(r['status']!='MATCH' for r in records):raise SystemExit('Unstable or invalid control; see summary.json')

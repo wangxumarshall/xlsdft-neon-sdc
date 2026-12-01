@@ -2,6 +2,7 @@
 """Run the four-element production-width job and keep rank-local checkpoint and memory evidence."""
 import argparse, collections, json, math, os, re, signal, subprocess, time
 from pathlib import Path
+from trace_validation import band_trace_issue
 
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('--out',required=True,type=Path)
@@ -54,14 +55,22 @@ result=dict(rc=proc.returncode,stop_reason=reason,before_available_gib=before,mi
 if args.recheck:
     band_counts=collections.Counter();pairs=collections.Counter();value_count=0
     band_files=sorted(out.glob('rank*-bands.tsv'))
+    issues={}
+    topology={int(rank):int(workers) for rank,workers in re.findall(r'rank=(\d+)\s+node\d+\s+threads=(\d+)',text)}
     for f in band_files:
-        for line in f.read_text().splitlines():
-            row=line.split('\t')
+        rank=int(f.name.split('-')[0][4:])
+        trace=out/f'rank{rank}.tsv'
+        numeric=[r.split('\t') for r in trace.read_text().splitlines()] if trace.exists() else []
+        rows=[r.split('\t') for r in f.read_text().splitlines()]
+        issue=band_trace_issue(rows,numeric,topology.get(rank,0))
+        if issue:issues[str(rank)]=issue
+        for row in rows:
+            if len(row)<9 or not row[6].isdigit():continue
             band_counts[row[8]]+=1
             pairs[row[2]+'>'+row[4]]+=1
             value_count+=int(row[6])
     result.update(band_status=dict(band_counts),band_pairs=dict(pairs),sampled_values=value_count,
-                  verifying_ranks=len(band_files))
+                  verifying_ranks=len(band_files),band_trace_issues=issues)
 steps=re.findall(r'^iteration:\s+(\d+), scf error = ([+\-\d.eE]+)\.$',text,re.M)
 steps=[(int(i),float(value)) for i,value in steps]
 config=(case/'Si.inpt').read_text()
@@ -77,7 +86,7 @@ valid=(complete and proc.returncode==0 and reason is None and result['normal_exi
        len(counts)==4 and set(counts.values())=={expected_events} and result['total_energy'] is not None and
        math.isfinite(result['total_energy']))
 if args.recheck:
-    valid=valid and len(band_files)==4 and set(band_counts)=={'CROSS_CPU_MATCH'}
+    valid=valid and not issues and len(band_files)==4 and set(band_counts)=={'CROSS_CPU_MATCH'}
 result['valid']=valid
 (out/'result.json').write_text(json.dumps(result,indent=2))
 print(json.dumps(result),flush=True)

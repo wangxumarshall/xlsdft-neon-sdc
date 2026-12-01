@@ -2,6 +2,7 @@
 """Validate sampled bands under identical inputs across physical CPUs in live XLSDFT."""
 import argparse,collections,hashlib,json,math,os,re,subprocess,time
 from pathlib import Path
+from trace_validation import band_trace_issue
 
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('--cores',required=True,help='ordered, comma-separated CPU IDs')
@@ -36,19 +37,23 @@ for k,places in enumerate([[cpus[0]]]+[cpus if i%2==0 else cpus[::-1] for i in r
         rc=subprocess.run(cmd,cwd=d,env=env,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT).returncode
     text=(d/'run.log').read_text(errors='replace')
     trace=d/'rank0-bands.tsv'; rows=[r.split('\t') for r in trace.read_text().splitlines()] if trace.is_file() else []
-    status=collections.Counter(r[8] for r in rows)
+    numeric_trace=d/'rank0.tsv'
+    numeric=[r.split('\t') for r in numeric_trace.read_text().splitlines()] if numeric_trace.exists() else []
+    issue=band_trace_issue(rows,numeric,len(places))
+    parsed=[r for r in rows if len(r)>=9 and all(v.isdigit() for v in r[:8])]
+    status=collections.Counter(r[8] for r in parsed)
     expected='CROSS_CPU_MATCH' if len(places)>1 else 'SAME_CPU_MATCH'
     energy=re.findall(r'^Etot\s*=\s*('+number+')',text,re.M)
     errs=re.findall(r'iteration: (\d+), scf error = ('+number+')',text)
-    placement=all(int(r[2]) in places and int(r[4]) in places for r in rows)
-    observed=sorted({int(r[i]) for r in rows for i in [2,4]})
-    valid=bool(rc==0 and 'The program took' in text and placement and observed==sorted(places) and rows and
+    placement=all(int(r[2]) in places and int(r[4]) in places for r in parsed)
+    observed=sorted({int(r[i]) for r in parsed for i in [2,4]})
+    valid=bool(not issue and len(parsed)==len(rows) and all(len(r)==7 and r[5]=='0' for r in numeric) and rc==0 and 'The program took' in text and placement and observed==sorted(places) and rows and
                set(status)=={expected} and errs and energy and math.isfinite(float(energy[-1])) and
                (float(errs[-1][1])<=tol or (maxit==1 and len(errs)==1)))
-    records.append(dict(cpus=places,observed=observed,rc=rc,valid=valid,seconds=round(time.monotonic()-t,3),
-                        status=dict(status),values=sum(int(r[6]) for r in rows),last_scf=errs[-1] if errs else None,
+    records.append(dict(cpus=places,observed=observed,trace_issue=issue,rc=rc,valid=valid,seconds=round(time.monotonic()-t,3),
+                        status=dict(status),values=sum(int(r[6]) for r in parsed),last_scf=errs[-1] if errs else None,
                         total_energy=float(energy[-1]) if energy else None,
-                        pairs=dict(collections.Counter(r[2]+'>'+r[4] for r in rows))))
+                        pairs=dict(collections.Counter(r[2]+'>'+r[4] for r in parsed))))
     (out/'summary.json').write_text(json.dumps(records,indent=2))
     print(k,valid,dict(status),flush=True)
 raise SystemExit(0 if all(record['valid'] for record in records) else 1)
