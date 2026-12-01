@@ -183,6 +183,21 @@ python3 validation/calibration/check-complement.py --cpu 2 \
 
 校准产生的差异来自测试程序，有独立的测试目录、计划、二进制摘要和预期结果。自然硬件 SDC 的归因仍需正式程序原始证据和换核复测。跨核抽样对一次滤波调用的空间覆盖率为抽取能带数除以该次能带总数，轮换覆盖多个调用时，同一能带的输入可能已经变化。
 
+## 用已知故障核检验实际触发能力
+
+完成同板指令审计和空载逐核对照后，可在有独立故障记录的板上只用 XLSDFT 自身提供背景负载。以下示例对应 102 的 NUMA 7。176、177 是对照核，179 是候选，178 为第四个跨核复算位置。请按本机拓扑选择核并使用新的结果目录。
+
+```bash
+python3 sdc/replay.py --controls 176,177 --targets 179 --paired-rounds 4 --jobs 3 \
+  --case sdc/case-displaced --timeout 300 --out sdc/idle-example
+python3 sdc/loaded-control.py --controls 176,177 --candidate 179 --extra 178 \
+  --group-size 8 --rounds 128 --out sdc/loaded-example
+python3 sdc/loaded-control.py --controls 176,177 --candidate 179 --extra 178 \
+  --group-size 8 --width-only --out sdc/loaded-width-example
+```
+
+脚本给前景预留上述四个核，将其余可用 CPU 按 NUMA 分组，启动独立的 640 态 XLSDFT 作业作为负载。小体系的逐核复算记录原始数组与相同输入的能量；四线程试验对同一能带跨核复算。640 态模式依次在对照、候选、候选、对照上计算固定一步。运行前按每组 4 GiB 和额外 8 GiB 余量检查可用内存，运行中记录后台实际 CPU 时间、线程与前景物理核的交集和内存余量。不同工作负载的历史故障率仅供解释对照板选择。
+
 ## 源码与支持范围
 
 | 目录 | 内容 |
