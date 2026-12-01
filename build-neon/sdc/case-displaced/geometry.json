@@ -1,0 +1,25 @@
+{
+  "source_ion_sha256": "637789708aec6428a7a70bf16c436eb7d9eef129522d3fcac41bae2ae78995a3",
+  "source_atoms": 5120,
+  "reference_site": [
+    9,
+    2,
+    2
+  ],
+  "source_indices_1based": [
+    595,
+    2515,
+    1875,
+    1235,
+    3155,
+    5075,
+    4435,
+    3795
+  ],
+  "repeat_cells": [
+    1,
+    1,
+    1
+  ],
+  "maximum_displacement_bohr": 0.37208097881047764
+}

@@ -129,6 +129,10 @@ python3 sdc/replay.py --controls 120,121 --targets 122,123 --scan --jobs 8 \
 
 四元素整板输入位于 `sdc/case640-mpi4`。在 `build-neon` 下运行 `python3 sdc/production-width-board.py --out sdc/wideboard-test`，可用 4 个 MPI rank 同时处理 32 个 Si 原子，每个元素保留 640 个态。程序保留每个 rank 的检查点、整板线程采样和可用内存水位；这里也只运行固定一步。
 
+历史输入中 5120 个硅原子的坐标含有位移。`sdc/derive-displacements.py` 将全部原子与理想金刚石晶格的参考位点逐一对应，选取最大位移所在晶胞，保留各原子的原始位移并构造周期子体系。`sdc/case-displaced` 包含 8 原子及力输出，`sdc/board-displaced` 包含 128 原子。每份 `geometry.json` 记录来源索引、原始坐标文件 SHA-256 和晶胞位置。前者可供 `sdc/replay.py --case sdc/case-displaced` 使用，后者可用整板启动器或监控脚本执行。
+
+`sdc/case5120` 保留原始全部坐标、赝势、220×160×160 网格、10×8×8 个元素、每元素 640 态以及 16 个 MPI 进程，将迭代限制为 3 步并固定随机种子，用于核对原日志的前两步故障窗口。其资源需求显著高于小算例，应先通过单元素和四元素作业估计本机容量。若需要完整生产输入，原始配置保存在 `0903-NUMA3-report-materials/Si.inpt`。
+
 需要检查并行线程映射时，可用 `sdc/thread-swap.py --fixed 116,117,118 --control 120 --targets 122,123 --out sdc/swap-test` 固定前三个工作线程，只交换最后一个线程。对照核自身的重复运行用于衡量浮点归约次序引起的波动。
 
 TSV110 另提供独立的指令自检。在确认 `/proc/cpuinfo` 支持该机型的扩展后，可运行下列命令。程序按指令组记录唯一 CPU 数、线程 CPU 时间和错误数。其他微架构应单独适配 MIDR 检查及指令集合。
